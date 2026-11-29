@@ -1,4 +1,4 @@
-const CACHE='l-companion-v7';
+const CACHE='l-companion-v8';
 const CORE=['./','./index.html','./manifest.json','./idle.png','./avatar.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);for(const file of CORE){try{await cache.add(file)}catch(_){}}await self.skipWaiting()})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key.startsWith('l-companion-')&&key!==CACHE).map(key=>caches.delete(key)));await self.clients.claim()})()));
