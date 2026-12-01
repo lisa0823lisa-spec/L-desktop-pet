@@ -815,6 +815,11 @@ button{cursor:pointer}
 .ig-heart.on{color:#ff3b5c}
 .modal-line .ig-mlike{border:0;background:none;padding:0 6px;font-size:14px;color:#999}
 .modal-line .ig-mlike.on{color:#e5484d}
+.ig-row:not(.mine) .ig-b{background:var(--igo-bg,#efefef);color:var(--igo-tx,inherit);border:var(--igo-bd,0)}
+.ig-row.mine .ig-b{background:var(--igm-bg,#000);color:var(--igm-tx,#fff);border:var(--igm-bd,0)}
+.ig-style-pills{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.ig-prev{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:#fff;border:1px solid #eee}
+.ig-prev .ig-row .ig-b{max-width:80%}
 </style>
 </head>
 <body>
@@ -6864,6 +6869,26 @@ add('📌',x.pin?'取消钉选':'钉选',()=>{if(x.pin)delete x.pin;else x.pin=D
 add('🗑','对你删除',()=>{IG.chat=IG.chat.filter(v=>v.id!==id);saveIg();renderIgChat()},'danger');
 col.append(m);ov.append(col);document.body.append(ov);
 }
+const IG_THEMES=[
+{id:'default',name:'Instagram 默认',o:['#efefef','#111'],m:['#000','#fff']},
+{id:'ios_blue',name:'iOS 蓝',o:['#e9e9eb','#000'],m:['#0a84ff','#fff']},
+{id:'ios_green',name:'iOS 绿',o:['#e9e9eb','#000'],m:['#34c759','#fff']},
+{id:'glass',name:'磨砂玻璃',o:['#ffffffb8','#262322','1px solid #ffffffd0'],m:['#7ea6e0b8','#fff','1px solid #ffffff80']},
+{id:'gray_black',name:'灰黑',o:['#3a3a3c','#f5f5f7'],m:['#1c1c1e','#fff']},
+{id:'white_pink',name:'白粉',o:['#fff','#3d2c32','1px solid #f7d6e0'],m:['#f7b6c9','#361e26']},
+{id:'lavender',name:'浅紫',o:['#f1ecfa','#332b45'],m:['#b8a4e3','#fff']},
+{id:'pink_black',name:'粉黑',o:['#2c2227','#ffd6e5'],m:['#d96b94','#fff']},
+{id:'mint_choco',name:'薄荷巧克',o:['#6e584d','#fff8f3'],m:['#d9efe6','#243b33']},
+{id:'guava',name:'芭乐粉',o:['#ffe5e5','#4a2b2d'],m:['#f28b82','#fff']},
+{id:'apple',name:'苹果风',o:['#f2f2f7','#1d1d1f'],m:['#007aff','#fff']},
+{id:'pink_brown',name:'粉棕',o:['#ead8d0','#3c2a24'],m:['#d89ca8','#2f1d22']}
+];
+const igThemeId=()=>{const v=ls('l_ig_style')||'default';return IG_THEMES.some(t=>t.id===v)?v:'default'};
+function igApplyTheme(){
+const t=IG_THEMES.find(x=>x.id===igThemeId()),st=document.documentElement.style;
+st.setProperty('--igo-bg',t.o[0]);st.setProperty('--igo-tx',t.o[1]);st.setProperty('--igo-bd',t.o[2]||'0');
+st.setProperty('--igm-bg',t.m[0]);st.setProperty('--igm-tx',t.m[1]);st.setProperty('--igm-bd',t.m[2]||'0');
+}
 let igPinIdx=0;
 const igPins=()=>IG.chat.filter(x=>x.pin).sort((a,b)=>a.pin-b.pin);
 function renderIgPin(){
@@ -6884,7 +6909,7 @@ igPinIdx++;renderIgPin();
 };
 }
 function renderIgChat(){
-ensureIgChat();
+ensureIgChat();igApplyTheme();
 const bd=$('igCBody');bd.replaceChildren();
 const bg=ls('l_ig_bg');bd.style.backgroundImage=bg?'url("'+bg+'")':'';
 let last=0;
@@ -6966,6 +6991,13 @@ cell('更换聊天背景',()=>pickImg(1200,v=>{lsSet('l_ig_bg',v);toast('聊天�
 cell('恢复默认背景',()=>{localStorage.removeItem('l_ig_bg');toast('已恢复默认背景')});
 cell('清空聊天记录',()=>{if(confirm('确定清空 Instagram 聊天记录？')){IG.chat=[];saveIg();toast('已清空')}},'danger');
 bd.append(g);
+const card=mel('div','settings-card');card.style.marginTop='12px';
+card.append(mel('h3','','气泡样式'));
+const pills=mel('div','ig-style-pills');
+IG_THEMES.forEach(t=>{const p=mel('button','im-style-pill'+(t.id===igThemeId()?' on':''),t.name);p.onclick=()=>{lsSet('l_ig_style',t.id);igApplyTheme();toast('已切换为「'+t.name+'」');RENDER.igChatSet()};pills.append(p)});
+const pv=mel('div','ig-prev');
+[['','对方消息预览'],[' mine','我的消息预览']].forEach(([c,tx])=>{const r=mel('div','ig-row'+c);r.append(mel('div','ig-b',tx));pv.append(r)});
+card.append(pills,pv);bd.append(card);
 };
 
 /* ===== L 的 emoji 回应库 ===== */
@@ -6984,6 +7016,7 @@ $('igEmoSet').onclick=()=>{const n=[...new Set(igParseEmo($('igEmoText').value))
 $('igEmoDef').onclick=()=>{igEmojisSave(IG_EMO_DEF.slice());renderIgEmoji();toast('已恢复默认')};
 $('igEmoClear').onclick=()=>{if(confirm('清空 emoji 回应库？')){igEmojisSave([]);renderIgEmoji()}};
 renderIgEmoji();
+igApplyTheme();
 
 renderPager();
 refreshCatSelects();
