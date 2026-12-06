@@ -4491,8 +4491,10 @@ return callState==='dialing'?'正在呼叫…':'通话中';
 }
 
 /* 通话保活：把进行中的通话存起来，关掉后台再打开也继续计时 */
-function saveActiveCall(){try{lsSet('l_call_active',JSON.stringify({kind:callKind,dir:callDir,started:callStarted}));fl()}catch(e){}}
-function clearActiveCall(){try{LSX.removeItem('l_call_active');fl()}catch(e){}}
+/* 本脚本块里用的落盘小工具（原 fl 在另一个脚本块里，这里读不到） */
+function lsFlush(){try{if(window.LSX&&LSX.flush)LSX.flush()}catch(e){}}
+function saveActiveCall(){try{lsSet('l_call_active',JSON.stringify({kind:callKind,dir:callDir,started:callStarted}));lsFlush()}catch(e){}}
+function clearActiveCall(){try{LSX.removeItem('l_call_active');lsFlush()}catch(e){}}
 function startTimer(resume){
 clearInterval(callTimer);
 if(!resume)callStarted=Date.now();
@@ -4878,6 +4880,11 @@ box.append(mel('div','avh-title','通话界面（来电 / 拨出 / 语音通话�
 {const rr=mel('div','avh-row');const im=mel('img');im.src=callImg();const pk=()=>pickImg(420,v=>{lsSet('l_call_av',v);applyCallSkin();renderAvHub()});im.onclick=pk;rr.append(im,mel('div','nm','通话头像'),btn('更换',pk),btn('清除',()=>{lsSet('l_call_av','');applyCallSkin();renderAvHub()}));box.append(rr)}
 {const rr=mel('div','avh-row');const im=mel('img');im.src=ls('l_call_bg')||DEF_AV;const pk=()=>pickImg(900,v=>{lsSet('l_call_bg',v);applyCallSkin();renderAvHub()});im.onclick=pk;rr.append(im,mel('div','nm','通话背景图'),btn('更换',pk),btn('清除',()=>{lsSet('l_call_bg','');applyCallSkin();renderAvHub()}));box.append(rr)}
 {const rr=mel('div','avh-row');const inp=mel('input');inp.value=ls('l_call_name')||'';inp.placeholder='通话昵称（留空=L 的名字）';inp.style.cssText='flex:1;border:1px solid #e5dcd6;border-radius:10px;padding:8px 10px;font-size:14px';inp.onchange=()=>{lsSet('l_call_name',inp.value.trim());applyCallSkin();toast('通话昵称已保存')};rr.append(mel('div','nm','通话昵称'),inp);box.append(rr)}
+box.append(mel('div','avh-title','主画面图标（「添加到主画面」时使用的 APP 图标）'));
+{const rr=mel('div','avh-row');const im=mel('img');im.src=ls('l_home_icon')||'apple-touch-icon.png';im.onerror=()=>{im.onerror=null;im.src=DEF_AV};
+const pk=()=>pickSquare(512,v=>{lsSet('l_home_icon',v);lsFlush();applyHomeIcon();renderAvHub();toast('主画面图标已设置。iOS 需删除旧图标后重新「添加到主画面」才会显示新图标',4200)});
+im.onclick=pk;rr.append(im,mel('div','nm','APP 图标'),btn('更换',pk),btn('还原',()=>{try{LSX.removeItem('l_home_icon');lsFlush()}catch(e){}applyHomeIcon();renderAvHub();toast('已还原默认图标（同样需要重新添加到主画面）',3500)}));box.append(rr)}
+box.append(mel('div','subnote','说明：更换后，这个网页会立刻把新图标写进「添加到主画面」要用的图标信息里；但 iOS 不会自动刷新已经添加的图标，所以要把主画面上旧的删掉，用 Safari 重新「添加到主画面」一次。以后只要图标没再换，就不用重复添加。'));
 
 }
 function showSec(id){
@@ -5212,8 +5219,8 @@ return req===playReq?'ok':'stale';
 }
 /* ===== 离线音乐缓存：播放成功后在后台保存整首歌，之后断网也能播放 =====
    数据库 l_music_audio：a = 音频文件(Blob)，m = 元数据（歌曲信息、大小、最近播放时间），互不拖累。
-   限制：最多 40 首 / 400MB，超出自动清理最久没播放的；缓存不进 JSON 备份（可重新联网缓存）。 */
-window.__s=2252;const MAC_MAX_N=40,MAC_MAX_B=400*1024*1024;
+   限制：最多 100 首，容量不设上限（仅当设备剩余空间不足 60MB 时暂停缓存）；超出 100 首自动清理最久没播放的；缓存不进 JSON 备份（可重新联网缓存）。 */
+window.__s=2252;const MAC_MAX_N=100,MAC_MAX_B=Infinity;
 window.__s=2253;let macUrl=null,macCoverUrl=null;let macBusy;try{macBusy=new Set()
 }catch(__e){__rep(__e,2253)}
 function macDB(){return new Promise((res,rej)=>{const r=indexedDB.open('l_music_audio',1);
@@ -5260,10 +5267,8 @@ async function macSave(s,url,level,weak){
 }
 async function macCoverOffline(id){try{const b=await macTx('a','readonly',t=>t.objectStore('a').get(id+':c'));if(b&&$('albumArt')){macCoverUrl=URL.createObjectURL(b);$('albumArt').src=macCoverUrl}}catch(e){}}
 try{$('mcCachedBtn').onclick=async()=>{
- const ms=(await macMetas()).sort((a,b)=>b.ts-a.ts);
- if(!ms.length)return toast('还没有缓存的歌曲，联网播放后会自动保存');
- curPlId=null;renderTracks(ms.map(m=>m.song));
- $('musicStatus').textContent='已缓存歌曲 '+ms.length+' 首（离线可播放）';
+ if(!(await loadCachedList()))return toast('还没有缓存的歌曲，联网播放后会自动保存');
+ try{openQueue('tracks')}catch(e){}
 };
 }catch(__e){__rep(__e,2297)}
 window.__s=2303;const macBtn=()=>{$('mcAutoBtn').textContent='自动缓存：'+(macOn()?'开':'关')};
@@ -5306,7 +5311,8 @@ if(req!==playReq)return;
 if(!cached&&navigator.onLine===false){
 /* 离线且这首没缓存：自动切歌/下一首时跳到下一首已缓存的；否则明确提示 */
 if(auto&&musicTracks.length>1){const n=musicTracks.length;for(let st=1;st<n;st++){const j=(i+st)%n;if(await macHas(String(musicTracks[j].id))){return playTrack(j,false)}}}
-$('musicStatus').textContent='当前离线：这首歌还没有缓存，无法播放';toast('离线中，这首歌没有缓存');return;
+if(auto){if(await offlineAutoPlay())return}
+$('musicStatus').textContent='当前离线：这首歌还没有缓存，无法播放（可在「我的歌单」里选「已缓存歌曲」）';toast('离线中，这首歌没有缓存');return;
 }
 const sources=[];
 if(cached)sources.push(async()=>{macTouch(String(s.id));macUrl=URL.createObjectURL(cached.blob);return{u:macUrl,cache:1}});
@@ -12227,7 +12233,13 @@ return{id:s.id,n:s.name,a:(s.ar||s.artists||[]).map(a=>a.name).join(' / '),cv:(s
 function muSend(o){
 try{
 const txt=window.muEvText(o.ev,!!o.m);
-addMsg({k:'mu',m:o.m?1:0,ev:o.ev,song:o.song||null,t:'[网易云] '+txt+(o.song&&o.song.n?'《'+o.song.n+'》':''),ts:Date.now()},{notify:!o.m});
+const nm=o.song&&o.song.n?'《'+o.song.n+'》':'';
+if(o.ev==='invite'||o.ev==='accept'||o.ev==='decline'){
+addMsg({k:'mu',m:o.m?1:0,ev:o.ev,song:o.song||null,t:'[网易云] '+txt+nm,ts:Date.now()},{notify:!o.m});
+}else{
+/* 切歌 / 暂停 / 播放：和「拍一拍」一样的居中系统提示，不打断聊天（邀请、同意、婉拒保留气泡卡片） */
+addMsg({k:'sys',t:'[网易云] '+txt+nm,ts:Date.now()});
+}
 }catch(e){}
 }
 /* L 在「我的全部歌单」里按歌曲数加权随机挑一首（没登录/没网返回 null） */
@@ -12268,6 +12280,7 @@ async function musicAutoStart(){
 if(musicAutoBusy||trackIndex>=0)return;
 musicAutoBusy=true;
 try{
+if(navigator.onLine===false){await offlineAutoPlay();return}
 let id=ls('l_music_last_pl');
 if(!id&&hasCookie()){try{await loadMyLists();const f=(myLists||[]).find(p=>p&&p.trackCount>0);if(f)id=String(f.id)}catch(e){}}
 if(!id)return;
@@ -12740,8 +12753,8 @@ setLike(id,'pet',true);try{window.petLikeRec(id)}catch(e){}toast(petName()+' 喜
 }
 /* 切歌自动拉取歌词 */
 window.__s=9287;const _playTrackOrig=playTrack;
-try{playTrack=function(i){
-const p=_playTrackOrig(i);
+try{playTrack=function(i,a){
+const p=_playTrackOrig(i,a);
 const s=musicTracks[i];
 if(s){renderLike();fetchLyric(s.id);schedulePetLike(String(s.id))}
 return p;
@@ -12800,6 +12813,7 @@ $('queueBack').classList.toggle('hidden',queueView!=='tracks');
 if(queueView==='lists'){
 $('queueTitle').textContent='我的歌单';
 if(!(myLists||[]).length)box.append(mel('div','q-empty','没有歌单'));
+cachedEntry(box);
 (myLists||[]).forEach(pl=>{
 const b=mel('button','q-item','📁 '+pl.name+'（'+pl.trackCount+' 首）');
 b.onclick=async()=>{
@@ -12825,7 +12839,7 @@ $('queueOv').classList.remove('hidden');
 if(view==='lists'&&!myLists){
 $('queueTitle').textContent='我的歌单';
 $('queueList').replaceChildren(mel('div','q-empty','加载中…'));
-try{await loadMyLists()}catch(e){$('queueList').replaceChildren(mel('div','q-empty',e.message));return}
+try{await loadMyLists()}catch(e){const bx=$('queueList');bx.replaceChildren(mel('div','q-empty',navigator.onLine===false?'当前离线，无法获取歌单':e.message));cachedEntry(bx);return}
 }
 drawQueue();
 }
@@ -12841,7 +12855,7 @@ window.__s=9376;const _renderTracksOrig=renderTracks;
 try{renderTracks=function(list){_renderTracksOrig(list);if(!$('queueOv').classList.contains('hidden')&&queueView==='tracks')drawQueue()};
 }catch(__e){__rep(__e,9377)}
 window.__s=9378;const _playTrackQ=playTrack;
-try{playTrack=function(i){const p=_playTrackQ(i);if(!$('queueOv').classList.contains('hidden')&&queueView==='tracks')drawQueue();return p};
+try{playTrack=function(i,a){const p=_playTrackQ(i,a);if(!$('queueOv').classList.contains('hidden')&&queueView==='tracks')drawQueue();return p};
 }catch(__e){__rep(__e,9379)}
 try{$('searchButton').onclick=async()=>{
 await searchMusic();
@@ -12858,6 +12872,114 @@ if(myLists)loadMyListsNet().then(()=>{if(!$('queueOv').classList.contains('hidde
 }catch(__e){__rep(__e,9386)}
 try{setTimeout(()=>{if(hasCookie())loadMyLists().catch(()=>{})},2500);
 }catch(__e){__rep(__e,9390)}
+
+/* ===== 已缓存歌单：看得到是哪几首；离线时自动播放 ===== */
+async function cachedSongs(){const ms=(await macMetas()).sort((a,b)=>(b.ts||0)-(a.ts||0));return ms.map(m=>m.song).filter(Boolean)}
+async function loadCachedList(){
+const songs=await cachedSongs();
+if(!songs.length)return false;
+curPlId=null;curListName='已缓存歌曲（离线可播放）';
+renderTracks(songs);
+$('musicStatus').textContent='已缓存歌曲 '+songs.length+' 首（离线可播放）';
+return true;
+}
+async function offlineAutoPlay(){
+if(!(await loadCachedList())){toast('离线中，而且还没有缓存的歌曲');$('musicStatus').textContent='当前离线：还没有缓存的歌曲，联网播放后会自动保存';return false}
+let i=-1;const last=ls('l_music_last_song');
+if(last)i=musicTracks.findIndex(s=>String(s.id)===String(last));
+if(i<0)i=0;
+toast('离线中，自动播放已缓存歌曲');
+playTrack(i,true);
+return true;
+}
+function cachedEntry(box){
+macMetas().then(ms=>{
+if(!ms.length||queueView!=='lists'||box!==$('queueList')||box.querySelector('.q-cached'))return;
+const b=mel('button','q-item q-cached','📥 已缓存歌曲（'+ms.length+' 首 · 离线可播放）');
+b.onclick=async()=>{if(await loadCachedList()){queueView='tracks';drawQueue()}};
+box.prepend(b);
+}).catch(()=>{});
+}
+/* ===== 网易云防中断：系统暂停自动恢复 / 报错重连 / 曲间静音垫底 / 锁屏控制条 ===== */
+try{(function(){
+if(!audio)return;
+let wantPlay=false,resumeT=[],gap=null,gapPrimed=false,msId='',lastFix=0,fixN=0,fixId='';
+const realPause=audio.pause.bind(audio);
+/* 代码里主动调用的 pause（用户点暂停、L 暂停、换歌）都算「想暂停」；系统打断触发的 pause 不会走这里 */
+audio.pause=function(){wantPlay=false;clearResume();stopGap();return realPause()};
+function clearResume(){resumeT.forEach(clearTimeout);resumeT=[]}
+function tryPlay(){
+if(!wantPlay||audio.ended||!audio.src||!audio.paused)return;
+const p=audio.play();if(p&&p.catch)p.catch(()=>{});
+}
+function scheduleResume(){clearResume();[300,1500,4000,9000,20000].forEach(ms=>resumeT.push(setTimeout(tryPlay,ms)))}
+function mkSilent(){
+const sr=8000,n=sr,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(Math.sin(2*Math.PI*3000*i/sr)*0.002*32767),true);
+return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+function gapEl(){if(!gap){gap=new Audio(mkSilent());gap.loop=true;gap.preload='auto';gap.setAttribute('playsinline','')}return gap}
+/* 曲与曲之间、被打断后等待恢复时，放一段几乎听不见的静音，别让系统把页面挂起 */
+function startGap(){try{const g=gapEl();if(g.paused){const p=g.play();if(p&&p.catch)p.catch(()=>{})}}catch(e){}}
+function stopGap(){try{if(gap&&!gap.paused)gap.pause()}catch(e){}}
+document.addEventListener('pointerdown',()=>{
+if(gapPrimed)return;gapPrimed=true;
+try{const g=gapEl();const p=g.play();if(p&&p.then)p.then(()=>g.pause()).catch(()=>{});else g.pause()}catch(e){}
+},{passive:true,once:true});
+
+/* 锁屏 / 控制中心 里的播放控制 */
+function syncMS(){
+try{
+if(!('mediaSession' in navigator))return;
+const s=musicTracks[trackIndex]||window.__curSong;
+if(s&&msId!==String(s.id)){
+msId=String(s.id);
+const pic=httpsUrl((s.al&&s.al.picUrl)||'');
+navigator.mediaSession.metadata=new MediaMetadata({title:s.name||'',artist:(s.ar||s.artists||[]).map(a=>a.name).join(' / '),album:(s.al&&s.al.name)||'',artwork:pic?[{src:pic+'?param=512y512',sizes:'512x512',type:'image/jpeg'}]:[]});
+}
+navigator.mediaSession.playbackState=audio.paused?'paused':'playing';
+}catch(e){}
+}
+try{
+if('mediaSession' in navigator){
+const H=(a,f)=>{try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}};
+H('play',()=>{const p=audio.play();if(p&&p.catch)p.catch(()=>{})});
+H('pause',()=>audio.pause());
+H('nexttrack',()=>{try{$('nextSong').click()}catch(e){}});
+H('previoustrack',()=>{try{$('prevSong').click()}catch(e){}});
+H('seekto',d=>{try{if(d&&d.seekTime!=null&&audio.duration)audio.currentTime=d.seekTime}catch(e){}});
+}
+}catch(e){}
+
+/* 报错重连：网络闪断 / 链接过期 → 在原位置重新取地址继续播 */
+function recover(){
+if(!wantPlay||trackIndex<0||!musicTracks.length)return;
+const now=Date.now();if(now-lastFix<4000)return;lastFix=now;
+const id=String((musicTracks[trackIndex]||{}).id||'');if(fixId!==id){fixId=id;fixN=0}
+if(fixN>=4)return;fixN++;
+const t=audio.currentTime||0,ti=trackIndex;
+setTimeout(async()=>{
+try{await playTrack(ti,true)}catch(e){}
+try{if(t>3&&audio.duration&&t<audio.duration-3)audio.currentTime=t}catch(e){}
+},900*fixN);
+}
+audio.addEventListener('play',()=>{wantPlay=true;syncMS()});
+audio.addEventListener('playing',()=>{clearResume();stopGap();fixN=0;syncMS()});
+audio.addEventListener('loadedmetadata',syncMS);
+audio.addEventListener('pause',()=>{
+syncMS();
+if(wantPlay&&!audio.ended&&audio.src&&!audio.error){startGap();scheduleResume()}
+});
+audio.addEventListener('ended',()=>{if(wantPlay)startGap()});
+audio.addEventListener('error',()=>{if(wantPlay){startGap();recover()}});
+audio.addEventListener('stalled',()=>{if(wantPlay&&audio.paused)scheduleResume()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(audio.error)recover();else tryPlay()}});
+window.addEventListener('pageshow',()=>{if(audio.error)recover();else tryPlay()});
+window.addEventListener('online',()=>{if(audio.error||audio.networkState===3)recover();else tryPlay()});
+})();
+}catch(__e){try{console.error(__e)}catch(_){}}
 
 /* ===== 定时发布（朋友圈/微博/写信，刷新页面也不会重置） ===== */
 function runScheduler(){
@@ -12890,7 +13012,7 @@ if(trackIndex!==i)return;
 $('albumArt').src=c?c.replace(/^http:/,'https:'):'';
 }
 window.__s=9420;const _playTrackC=playTrack;
-try{playTrack=function(i){const p=_playTrackC(i);const s=musicTracks[i];if(s)ensureCover(s,i);return p};
+try{playTrack=function(i,a){const p=_playTrackC(i,a);const s=musicTracks[i];if(s)ensureCover(s,i);return p};
 }catch(__e){__rep(__e,9421)}
 
 /* ================= Instagram ================= */
@@ -14291,6 +14413,44 @@ const i=document.createElement('input');i.type='file';i.accept='image/*';
 i.onchange=async()=>{const f=i.files[0];if(!f)return;try{cb(await squareImage(f,size))}catch{toast('图片读取失败')}};
 i.click();
 }
+/* ===== 主画面图标：自定义 apple-touch-icon / manifest 图标 ===== */
+let __origManifestHref=null,__homeManifestUrl=null;
+function applyHomeIcon(){
+try{
+const icon=ls('l_home_icon');
+const head=document.head;
+let at=document.getElementById('appleIcon');
+const mf=document.querySelector('link[rel="manifest"]');
+if(mf&&__origManifestHref===null)__origManifestHref=mf.getAttribute('href')||'manifest.json';
+if(!icon){
+if(at)at.remove();
+const fv=document.getElementById('homeFavicon');if(fv)fv.remove();
+if(mf&&__origManifestHref)mf.setAttribute('href',__origManifestHref);
+return;
+}
+if(!at){at=document.createElement('link');at.id='appleIcon';at.rel='apple-touch-icon';head.append(at)}
+at.removeAttribute('sizes');at.href=icon;
+let fv=document.getElementById('homeFavicon');
+if(!fv){fv=document.createElement('link');fv.id='homeFavicon';fv.rel='icon';head.append(fv)}
+fv.href=icon;
+if(mf){
+const mime=(icon.match(/^data:([^;]+);/)||[])[1]||'image/png';
+fetch(__origManifestHref).then(r=>r.json()).catch(()=>({name:document.title||'L',short_name:document.title||'L',display:'standalone',background_color:'#f4eee9',theme_color:'#f4eee9'})).then(m=>{
+const abs=u=>{try{return new URL(u,location.href).href}catch(e){return u}};
+const base=location.href.split('#')[0].split('?')[0];
+m.start_url=m.start_url?abs(m.start_url):base;
+if(m.scope)m.scope=abs(m.scope);
+if(m.id)m.id=abs(m.id);
+m.icons=[{src:icon,sizes:'512x512',type:mime,purpose:'any'},{src:icon,sizes:'192x192',type:mime,purpose:'any'}];
+const url=URL.createObjectURL(new Blob([JSON.stringify(m)],{type:'application/manifest+json'}));
+if(__homeManifestUrl)try{URL.revokeObjectURL(__homeManifestUrl)}catch(e){}
+__homeManifestUrl=url;
+mf.setAttribute('href',url);
+}).catch(()=>{});
+}
+}catch(e){}
+}
+setTimeout(applyHomeIcon,0);
 function renderIconSet(){
 const box=$('iconSetList');if(!box)return;
 box.replaceChildren();
