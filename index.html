@@ -4490,9 +4490,13 @@ return fmtSec(Math.floor((Date.now()-callStarted)/1000));
 return callState==='dialing'?'正在呼叫…':'通话中';
 }
 
-function startTimer(){
+/* 通话保活：把进行中的通话存起来，关掉后台再打开也继续计时 */
+function saveActiveCall(){try{lsSet('l_call_active',JSON.stringify({kind:callKind,dir:callDir,started:callStarted}));fl()}catch(e){}}
+function clearActiveCall(){try{LSX.removeItem('l_call_active');fl()}catch(e){}}
+function startTimer(resume){
 clearInterval(callTimer);
-callStarted=Date.now();
+if(!resume)callStarted=Date.now();
+saveActiveCall();
 const tick=()=>{
 const t=currentCallClockText();
 if(callKind==='video')$('vcClock').textContent=t;
@@ -4667,6 +4671,7 @@ if(activeScreen==='callScreen')renderRecents();
 };
 }catch(__e){__rep(__e,1760)}
 function endCall(){
+clearActiveCall();
 clearInterval(callTimer);callTimer=null;
 clearTimeout(dialTimer);
 vcTimers.forEach(clearTimeout);vcTimers=[];
@@ -4680,6 +4685,23 @@ showOverlay('videoCall',false);
 setVcInput(false);
 if(activeScreen==='callScreen')renderRecents();
 }
+function restoreActiveCall(){
+try{
+if(callState)return;
+const d=J('l_call_active',null);
+if(!d||!d.started)return;
+callDir=d.dir||'out';
+callKind=d.kind==='video'?'video':'voice';
+callStarted=Math.min(Number(d.started)||Date.now(),Date.now());
+callState='active';
+if(callKind==='video'){pickPortrait();setVcInput(true);$('vcClock').textContent=currentCallClockText()}
+else $('minWrap').classList.remove('hidden');
+startTimer(true);
+minimizeCurrentCall();
+}catch(e){}
+}
+setTimeout(restoreActiveCall,600);
+try{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&callState==='active')syncMiniMeta()})}catch(e){}
 try{$('callContactL').onclick=()=>startOutgoing('voice');
 }catch(__e){__rep(__e,1782)}
 try{$('callVideoL').onclick=()=>startOutgoing('video');
